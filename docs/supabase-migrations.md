@@ -1,8 +1,9 @@
 # Supabase migrations in CD
 
 The release CD workflow builds and verifies the web deployment package, then
-runs `pnpm db:deploy` before deploying to Azure. A missing migration secret or a
-failed migration fails the job and prevents the Azure deployment step from running.
+runs `prisma migrate deploy` from `apps/web` before deploying to Azure. It calls
+the installed Prisma CLI directly to avoid another dependency install after
+packaging. A missing migration secret or failed migration stops the deployment.
 
 The root script delegates to `sveltekasten-web` and runs `prisma migrate deploy`.
 The committed migration history is in `apps/web/prisma/migrations`. Both apps
