@@ -18,7 +18,7 @@ export const GET: RequestHandler = async (event) => {
         category: true,
         tags: { include: { tag: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ pinned: "desc" }, { createdAt: "desc" }],
     })) as unknown as LoadBookmark[]
 
     const bookmarks = data.map((bookmark) => {

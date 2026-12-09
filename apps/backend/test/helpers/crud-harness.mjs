@@ -36,7 +36,7 @@ const includeBookmark = (row) => ({
 })
 
 const applyBookmarkData = (row, data) => {
-  for (const key of ["title", "desc", "url", "image", "archived", "metadata", "userId"]) {
+  for (const key of ["title", "desc", "url", "image", "archived", "pinned", "metadata", "userId"]) {
     if (key in data) row[key] = data[key]
   }
   if (data.user?.connect) row.userId = data.user.connect.id
@@ -54,6 +54,25 @@ const applyBookmarkData = (row, data) => {
   }
 }
 
+const sortRows = (list, orderBy) => {
+  if (!orderBy) return list
+  const clauses = Array.isArray(orderBy) ? orderBy : [orderBy]
+  return [...list].sort((a, b) => {
+    for (const clause of clauses) {
+      const [[field, dir]] = Object.entries(clause)
+      const rawA = a[field]
+      const rawB = b[field]
+      const diff =
+        typeof rawA === "string" || typeof rawB === "string"
+          ? String(rawA ?? "").localeCompare(String(rawB ?? ""))
+          : (rawA instanceof Date ? rawA.getTime() : Number(rawA ?? 0)) -
+            (rawB instanceof Date ? rawB.getTime() : Number(rawB ?? 0))
+      if (diff !== 0) return dir === "desc" ? -diff : diff
+    }
+    return 0
+  })
+}
+
 const makeModel = (name) => {
   const rows = () => state.rows[name]
   const log = (op, args) => state.calls.push({ model: name, op, args })
@@ -68,6 +87,7 @@ const makeModel = (name) => {
     const row = {
       id: nextId(),
       archived: false,
+      pinned: false,
       unread: true,
       ...(isBookmark ? { tagIds: [] } : {}),
     }
@@ -80,7 +100,10 @@ const makeModel = (name) => {
   return {
     findMany: async (args = {}) => (
       log("findMany", args),
-      rows().filter((row) => matches(row, args.where))
+      sortRows(
+        rows().filter((row) => matches(row, args.where)),
+        args.orderBy
+      )
     ),
     findFirst: async (args = {}) => (
       log("findFirst", args),
@@ -92,7 +115,10 @@ const makeModel = (name) => {
     ),
     findManyAndCount: async (args = {}) => {
       log("findManyAndCount", args)
-      const found = rows().filter((row) => matches(row, args.where))
+      const found = sortRows(
+        rows().filter((row) => matches(row, args.where)),
+        args.orderBy
+      )
       const skip = args.skip ?? 0
       return [found.slice(skip, skip + (args.take ?? found.length)).map(out), found.length]
     },
@@ -154,6 +180,7 @@ export const seed = (model, data) => {
   const row = {
     id: nextId(),
     archived: false,
+    pinned: false,
     unread: true,
     ...(model === "bookmark" ? { tagIds: [] } : {}),
     ...data,
