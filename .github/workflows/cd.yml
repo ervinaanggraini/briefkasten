@@ -50,7 +50,9 @@ jobs:
           fi
 
           ci_workflow_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq '.id')"
-          candidate_ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&branch=main&status=success&per_page=100" \
+          # Fetch candidates without status=success: that API filter can omit
+          # successful runs. Verify conclusion and CI Result from run details below.
+          candidate_ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&branch=main&per_page=100" \
             --paginate --jq '.workflow_runs[] | .id')"
           matching_run=""
           for run_id in $candidate_ids; do
