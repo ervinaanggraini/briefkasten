@@ -114,6 +114,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/verify-web"
           unzip -q "$RUNNER_TEMP/deploy-web.zip" -d "$RUNNER_TEMP/verify-web"
           node --input-type=module -e "await import('$RUNNER_TEMP/verify-web/node_modules/@prisma/adapter-pg/dist/index.mjs'); console.log('Unzipped deploy bundle verified OK')"
+      # Use the shared web migration history once for the shared database.
+      # Existing databases must be baselined before enabling this step; see
+      # docs/supabase-migrations.md. Failure stops deployment.
+      - name: Apply Supabase database migrations
+        timeout-minutes: 5
+        env:
+          DIRECT_URL: ${{ secrets.SUPABASE_MIGRATION_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DIRECT_URL" ]]; then
+            echo "::error::Set the SUPABASE_MIGRATION_URL Actions secret to a direct or session-mode database connection."
+            exit 1
+          fi
+          pnpm db:deploy
+          echo "Prisma migrations applied successfully for the verified release commit." >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy to Azure Web App
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
         with:
