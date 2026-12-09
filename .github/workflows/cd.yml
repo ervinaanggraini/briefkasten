@@ -1,13 +1,11 @@
 name: CD
 
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: [main]
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -20,13 +18,63 @@ env:
 jobs:
   deploy:
     name: Deploy to Azure
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ !github.event.release.draft && !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
       PUBLIC_WORKER_URL: ${{ vars.PUBLIC_WORKER_URL }}
       EDGE_AI_KEY: ${{ secrets.EDGE_AI_KEY }}
     steps:
+      - name: Verify release tag, main ancestry and matching CI
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")"
+          if ! jq -e --arg tag "$RELEASE_TAG" \
+            '.tag_name == $tag and .draft == false and .prerelease == false' \
+            <<< "$release_json" > /dev/null; then
+            echo "::error::Release is missing, draft, prerelease, or has a different tag."
+            exit 1
+          fi
+
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')"
+          ancestry="$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq '.status')"
+          if [[ "$ancestry" != ahead && "$ancestry" != identical ]]; then
+            echo "::error::Release commit is not on main."
+            exit 1
+          fi
+
+          ci_workflow_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq '.id')"
+          candidate_ids="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&branch=main&status=success&per_page=100" \
+            --paginate --jq '.workflow_runs[] | .id')"
+          matching_run=""
+          for run_id in $candidate_ids; do
+            run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")"
+            if ! jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" --argjson workflow_id "$ci_workflow_id" \
+              '.head_sha == $sha and .head_branch == "main" and .head_repository.full_name == $repo and .event == "push" and .conclusion == "success" and .workflow_id == $workflow_id' \
+              <<< "$run_json" > /dev/null; then
+              continue
+            fi
+            ci_result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" --paginate \
+              --jq '.jobs[] | select(.name == "CI Result" and .conclusion == "success") | .id')"
+            if [[ -n "$ci_result" ]]; then
+              matching_run="$run_id"
+              break
+            fi
+          done
+          if [[ -z "$matching_run" ]]; then
+            echo "::error::No successful CI run and CI Result job found for the release SHA."
+            exit 1
+          fi
+
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Release: $RELEASE_TAG; commit: $sha; CI run: $matching_run" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check Azure deployment configuration
         env:
           AZURE_WEBAPP_PUBLISH_PROFILE: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
@@ -37,8 +85,12 @@ jobs:
           fi
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ steps.verify.outputs.sha }}
           persist-credentials: false
+      - name: Verify checked out commit
+        env:
+          EXPECTED_SHA: ${{ steps.verify.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v6
         with:
