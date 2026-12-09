@@ -107,9 +107,9 @@ jobs:
       - name: Unit Test & Coverage
         run: |
           pnpm --filter sveltekasten-backend test:coverage
-          sed -i 's|^SF:src/|SF:apps/backend/src/|' coverage/lcov.info
+          sed -i -e 's|^SF:src/|SF:apps/backend/src/|' -e 's|^SF:\.\./web/src/|SF:apps/web/src/|' coverage/lcov.info
           test -s coverage/lcov.info
-          awk -F: '/^SF:/ { skip = /prisma-client/ }
+          awk -F: '/^SF:/ { skip = /prisma-client|generated/ }
             !skip && /^LF:/ { found += $2 }
             !skip && /^LH:/ { hit += $2 }
             END {
@@ -137,6 +137,65 @@ jobs:
             coverage/lcov.info
             coverage/ci-python.xml
           if-no-files-found: error
+
+  e2e:
+    name: E2E Testing
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: briefkasten
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/briefkasten
+      ORIGIN: http://127.0.0.1:3000
+      BETTER_AUTH_URL: http://127.0.0.1:3000
+      BETTER_AUTH_SECRET: ci-e2e-secret-not-used-in-production-0123456789
+      PUBLIC_WORKER_URL: http://localhost:8000
+      EDGE_AI_KEY: ""
+      PW_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma clients
+        run: pnpm db:generate
+      - name: Apply database migrations
+        run: pnpm db:deploy
+      - name: Install Playwright Chromium
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "0"
+        run: pnpm --filter sveltekasten-web exec playwright install --with-deps chromium
+      - name: Run E2E tests
+        run: pnpm --filter sveltekasten-web test:e2e
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          if-no-files-found: ignore
 
   security:
     name: Security Scanning
@@ -242,7 +301,7 @@ jobs:
   ci-result:
     name: CI Result
     runs-on: ubuntu-latest
-    needs: [code-quality, build-and-test, security]
+    needs: [code-quality, build-and-test, e2e, security]
     if: ${{ always() }}
     timeout-minutes: 5
     steps:
@@ -250,13 +309,14 @@ jobs:
         env:
           QUALITY: ${{ needs.code-quality.result }}
           BUILD: ${{ needs.build-and-test.result }}
+          E2E: ${{ needs.e2e.result }}
           SECURITY: ${{ needs.security.result }}
         run: |
-          printf 'Code Quality: %s\nBuild & Testing: %s\nSecurity Scanning: %s\n' "$QUALITY" "$BUILD" "$SECURITY"
-          # Security Scanning only runs after Build & Testing succeeds, and Build & Testing
-          # only runs after Code Quality succeeds. So "success" here means the whole chain
-          # passed; failed, skipped and cancelled all count as a failed CI.
-          if [[ "$SECURITY" != success ]]; then
+          printf 'Code Quality: %s\nBuild & Testing: %s\nE2E Testing: %s\nSecurity Scanning: %s\n' "$QUALITY" "$BUILD" "$E2E" "$SECURITY"
+          # E2E Testing and Security Scanning only run after Build & Testing succeeds, and
+          # Build & Testing only runs after Code Quality succeeds. So "success" for both
+          # means the whole chain passed; failed, skipped and cancelled all count as a failed CI.
+          if [[ "$E2E" != success || "$SECURITY" != success ]]; then
             echo "::error::CI failed. See the job results for details."
             exit 1
           fi
