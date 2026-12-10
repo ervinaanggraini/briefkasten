@@ -121,6 +121,7 @@ jobs:
       # docs/supabase-migrations.md. Failure stops deployment.
       - name: Apply Supabase database migrations
         timeout-minutes: 5
+        working-directory: apps/web
         env:
           DIRECT_URL: ${{ secrets.SUPABASE_MIGRATION_URL }}
         run: |
@@ -129,7 +130,8 @@ jobs:
             echo "::error::Set the SUPABASE_MIGRATION_URL Actions secret to a direct or session-mode database connection."
             exit 1
           fi
-          pnpm db:deploy
+          # Use the installed CLI so pnpm does not reinstall production dependencies.
+          ./node_modules/.bin/prisma migrate deploy
           echo "Prisma migrations applied successfully for the verified release commit." >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy to Azure Web App
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
