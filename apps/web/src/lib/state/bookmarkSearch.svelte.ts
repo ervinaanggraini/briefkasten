@@ -17,6 +17,7 @@ const fuseOptions: IFuseOptions<Bookmark> = {
 
 export class BookmarkSearchService {
   ready = $state(false)
+  private version = $state(0)
   private fuse: Fuse<Bookmark> | undefined
 
   async load() {
@@ -27,21 +28,35 @@ export class BookmarkSearchService {
     const { data } = (await response.json()) as { data: Bookmark[] }
     this.fuse = new Fuse(data, fuseOptions)
     this.ready = true
+    this.version += 1
   }
 
   search(query: string, limit = 50): Bookmark[] {
+    void this.version
     const trimmed = query.trim()
     if (!trimmed || !this.fuse) {
       return []
     }
-    return this.fuse.search(trimmed, { limit }).map((result) => result.item)
+    return this.fuse
+      .search(trimmed, { limit })
+      .map((result) => result.item)
+      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
   }
 
   add(bookmark: Bookmark) {
     this.fuse?.add(bookmark)
+    this.version += 1
+  }
+
+  update(bookmark: Bookmark) {
+    if (!this.fuse) return
+    this.fuse.remove((doc) => (doc as Bookmark).id === bookmark.id)
+    this.fuse.add(bookmark)
+    this.version += 1
   }
 
   remove(bookmarkId: string) {
     this.fuse?.remove((doc) => (doc as Bookmark).id === bookmarkId)
+    this.version += 1
   }
 }

@@ -306,13 +306,105 @@ describe("bookmarks", () => {
     assert.equal(state.rows.bookmark[0].archived, false)
   })
 
-  test("archive rejects malformed input and other users' bookmarks", async () => {
+  test("pin and unpin toggle the pinned flag and order pinned bookmarks first", async () => {
+    const older = seed("bookmark", {
+      url: "https://older.com",
+      userId: USER,
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+    })
+    seed("bookmark", {
+      url: "https://newer.com",
+      userId: USER,
+      createdAt: new Date("2026-01-02T00:00:00Z"),
+    })
+
+    const pinRes = await call(bookmarksApi.PUT, "PUT", {
+      id: older.id,
+      update: { pinned: true },
+    })
+    assert.equal(pinRes.status, 200)
+    assert.equal((await pinRes.json()).data.pinned, true)
+
+    const listRes = await bookmarksApi.GET(makeEvent({ url: "http://localhost/api/v1/bookmarks" }))
+    const listBody = await listRes.json()
+    assert.equal(listBody.data[0].url, "https://older.com")
+    assert.equal(listBody.data[1].url, "https://newer.com")
+
+    const unpinRes = await call(bookmarksApi.PUT, "PUT", {
+      id: older.id,
+      update: { pinned: false },
+    })
+    assert.equal(unpinRes.status, 200)
+    assert.equal((await unpinRes.json()).data.pinned, false)
+  })
+
+  test("pin enforces a maximum of 3 pinned bookmarks per user", async () => {
+    seed("bookmark", { url: "https://other.com", userId: OTHER_USER, pinned: true })
+    const b1 = seed("bookmark", { url: "https://1.com", userId: USER })
+    const b2 = seed("bookmark", { url: "https://2.com", userId: USER })
+    const b3 = seed("bookmark", { url: "https://3.com", userId: USER })
+    const b4 = seed("bookmark", { url: "https://4.com", userId: USER })
+
+    for (const bookmark of [b1, b2, b3]) {
+      const res = await call(bookmarksApi.PUT, "PUT", {
+        id: bookmark.id,
+        update: { pinned: true },
+      })
+      assert.equal(res.status, 200)
+    }
+
+    const fourth = await call(bookmarksApi.PUT, "PUT", {
+      id: b4.id,
+      update: { pinned: true },
+    })
+    assert.equal(fourth.status, 400)
+    assert.equal(state.rows.bookmark.find((b) => b.id === b4.id).pinned, false)
+
+    // Unpinning one frees a slot for the 4th bookmark
+    const unpin = await call(bookmarksApi.PUT, "PUT", {
+      id: b1.id,
+      update: { pinned: false },
+    })
+    assert.equal(unpin.status, 200)
+
+    const retryFourth = await call(bookmarksApi.PUT, "PUT", {
+      id: b4.id,
+      update: { pinned: true },
+    })
+    assert.equal(retryFourth.status, 200)
+    assert.equal(state.rows.bookmark.find((b) => b.id === b4.id).pinned, true)
+  })
+
+  test("archiving a pinned bookmark automatically unpins it and archived bookmarks cannot be pinned", async () => {
+    const bookmark = seed("bookmark", { url: "https://a.com", userId: USER, pinned: true })
+    const archiveRes = await call(bookmarksApi.PUT, "PUT", {
+      id: bookmark.id,
+      update: { archived: true },
+    })
+    assert.equal(archiveRes.status, 200)
+    assert.equal(state.rows.bookmark[0].archived, true)
+    assert.equal(state.rows.bookmark[0].pinned, false)
+
+    const pinArchivedRes = await call(bookmarksApi.PUT, "PUT", {
+      id: bookmark.id,
+      update: { pinned: true },
+    })
+    assert.equal(pinArchivedRes.status, 400)
+    assert.equal(state.rows.bookmark[0].pinned, false)
+  })
+
+  test("archive rejects malformed input, empty updates, and other users' bookmarks", async () => {
     const bookmark = seed("bookmark", { url: "https://a.com", userId: OTHER_USER })
     const malformed = await call(bookmarksApi.PUT, "PUT", {
       id: bookmark.id,
       update: { title: "x" },
     })
     assert.equal(malformed.status, 400)
+    const emptyUpdate = await call(bookmarksApi.PUT, "PUT", {
+      id: bookmark.id,
+      update: {},
+    })
+    assert.equal(emptyUpdate.status, 400)
     const foreign = await call(bookmarksApi.PUT, "PUT", {
       id: bookmark.id,
       update: { archived: true },
