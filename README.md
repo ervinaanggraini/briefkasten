@@ -20,7 +20,8 @@
   <img src="https://img.shields.io/badge/pnpm-11.6.0-C96800?style=flat-square&amp;logo=pnpm&amp;logoColor=white" alt="pnpm 11.6.0">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-238636?style=flat-square" alt="MIT license"></a>
 </p>
-
+    <a href="https://docs.briefkastenhq.com](https://docs.google.com/document/d/15Gud9-h9a7PnRkyyZWMuKgXccaRdF9rcQVr7cE-D2CM/edit?tab=t.0#heading=h.8kgkglyojqg">Link Docs</a> ·
+    
 <a name="features"></a>
 
 ## ✨ Features
