@@ -243,12 +243,18 @@ jobs:
           fi
 
           scan() {
-            local status=0
-            (cd "$1" && snyk test --all-projects --dev --fail-fast --json) > "$2" || status=$?
-            if (( status > 1 )); then
-              echo "::error::Snyk Open Source could not complete the $3 scan (exit $status)."
-              return "$status"
-            fi
+            local status=0 attempt
+            for attempt in 1 2 3; do
+              status=0
+              (cd "$1" && snyk test --all-projects --dev --fail-fast --json) > "$2" || status=$?
+              if (( status <= 1 )); then
+                return 0
+              fi
+              echo "::warning::Snyk Open Source $3 scan failed (exit $status), attempt $attempt of 3."
+              sleep 10
+            done
+            echo "::error::Snyk Open Source could not complete the $3 scan (exit $status)."
+            return "$status"
           }
 
           baseline="$RUNNER_TEMP/snyk-baseline"
@@ -273,7 +279,15 @@ jobs:
           fi
           report="$RUNNER_TEMP/snyk-code.sarif"
           status=0
-          snyk code test --sarif-file-output="$report" || status=$?
+          for attempt in 1 2 3; do
+            status=0
+            snyk code test --sarif-file-output="$report" || status=$?
+            if (( status <= 1 )); then
+              break
+            fi
+            echo "::warning::Snyk Code failed (exit $status), attempt $attempt of 3."
+            sleep 10
+          done
           if (( status > 1 )); then
             exit "$status"
           fi
