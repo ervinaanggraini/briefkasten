@@ -184,7 +184,7 @@
       <div
         class="text-muted-foreground mx-auto flex w-full max-w-md flex-col items-center gap-3 text-center"
       >
-        <p>Oops, no bookmarks match "{ui.searchQuery}".</p>
+        <p>No bookmarks found for "{ui.searchQuery}".</p>
         <button
           type="button"
           class="text-foreground rounded-md border px-3 py-2 text-sm hover:bg-muted"
