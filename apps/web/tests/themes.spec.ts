@@ -50,7 +50,14 @@ test.describe("themes", () => {
     await expect(html(page)).toHaveAttribute("data-seasonal-theme", "christmas")
   })
 
-  test("the light and dark switch still works and is remembered", async ({ page }) => {
+  test("the light and dark switch works once Theme Toggle is on and is remembered", async ({
+    page,
+  }) => {
+    await gotoSettled(page, "/settings")
+    await page.getByRole("switch", { name: "Toggle Theme Toggle" }).click()
+    await expect(page.getByText("THEME_TOGGLE enabled")).toBeVisible()
+    await gotoSettled(page, "/bookmarks")
+
     await page.getByRole("button", { name: "Switch to dark mode" }).click()
 
     await expect(html(page)).toHaveClass(/dark/)

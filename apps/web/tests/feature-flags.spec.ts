@@ -15,9 +15,10 @@ test.describe("feature flags", () => {
   test("lists the flags with one Event Themes toggle instead of one per theme", async ({
     page,
   }) => {
-    for (const label of ["Theme Toggle", "Pin Bookmark", "Quick Add", "Event Themes"]) {
+    for (const label of ["Pin Bookmark", "Quick Add", "Event Themes"]) {
       await expect(flagSwitch(page, label)).toBeChecked()
     }
+    await expect(flagSwitch(page, "Theme Toggle")).not.toBeChecked()
 
     await expect(flagSwitch(page, "Christmas Theme")).toHaveCount(0)
     await expect(flagSwitch(page, "Chinese New Year Theme")).toHaveCount(0)
@@ -40,14 +41,14 @@ test.describe("feature flags", () => {
     await expect(themePicker(page)).toBeVisible()
   })
 
-  test("turning Theme Toggle off removes the light and dark button", async ({ page }) => {
+  test("turning Theme Toggle on shows the light and dark button", async ({ page }) => {
     const lightDark = page.getByRole("button", { name: /Switch to (light|dark) mode/ })
-    await expect(lightDark).toBeVisible()
+    await expect(lightDark).toHaveCount(0)
 
     await flagSwitch(page, "Theme Toggle").click()
 
-    await expect(page.getByText("THEME_TOGGLE disabled")).toBeVisible()
-    await expect(lightDark).toHaveCount(0)
+    await expect(page.getByText("THEME_TOGGLE enabled")).toBeVisible()
+    await expect(lightDark).toBeVisible()
   })
 
   test("a flag choice is saved for the user and survives a reload", async ({ page }) => {
