@@ -20,7 +20,8 @@
     "db:generate": "pnpm run --parallel db:generate",
     "db:studio": "pnpm run --filter sveltekasten-web db:studio",
     "db:push": "pnpm run --filter sveltekasten-web db:push",
-    "db:deploy": "pnpm run --filter sveltekasten-web db:deploy"
+    "db:deploy": "pnpm run --filter sveltekasten-web db:deploy",
+    "sync": "node scripts/git-sync.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
